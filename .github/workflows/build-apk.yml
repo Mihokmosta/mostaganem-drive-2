@@ -59,14 +59,55 @@ jobs:
             cp -r /tmp/tpz/templates/* "$TARGET_DIR/"
           fi
 
-          ls -la "$TARGET_DIR"
-
       - name: Create debug keystore
         run: |
           keytool -genkeypair -v -keystore /tmp/debug.keystore -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Configure Godot Android SDK & EditorSettings
+        run: |
+          SDK_PATH=""
+          for p in \
+            "$ANDROID_SDK_ROOT" \
+            "$ANDROID_HOME" \
+            "/usr/local/android-sdk" \
+            "/usr/local/lib/android/sdk" \
+            "/opt/android-sdk" \
+            "/root/android-sdk"
+          do
+            if [ -n "$p" ] && [ -d "$p/platforms" ]; then
+              SDK_PATH="$p"
+              break
+            fi
+          done
+
+          JAVA_PATH=""
+          if [ -n "$JAVA_HOME" ] && [ -d "$JAVA_HOME" ]; then
+            JAVA_PATH="$JAVA_HOME"
+          else
+            JAVA_BIN=$(command -v java || true)
+            if [ -n "$JAVA_BIN" ]; then
+              JAVA_PATH=$(dirname "$(dirname "$(readlink -f "$JAVA_BIN")")")
+            fi
+          fi
+
+          echo "SDK_PATH=$SDK_PATH"
+          echo "JAVA_PATH=$JAVA_PATH"
+          ls -la "$SDK_PATH/platforms" "$SDK_PATH/build-tools" 2>/dev/null || true
+
+          mkdir -p "/github/home/.config/godot"
+          cat > "/github/home/.config/godot/editor_settings-4.2.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK_PATH"
+          export/android/java_sdk_path = "$JAVA_PATH"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_password = "android"
+          EOF
 
       - name: Patch export_presets.cfg
         run: |
