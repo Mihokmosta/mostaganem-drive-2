@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+
+config/name="Mostaganem Drive"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
