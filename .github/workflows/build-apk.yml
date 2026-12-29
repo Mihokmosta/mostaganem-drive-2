@@ -24,6 +24,11 @@ jobs:
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Install tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq curl unzip
+
       - name: Install Godot export templates
         run: |
           curl -L -o /tmp/templates.tpz \
