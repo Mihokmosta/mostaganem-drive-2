@@ -36,4 +36,86 @@ jobs:
           unzip -q /tmp/godot/templates.tpz -d /tmp/godot/tpz
           TEMPLATES="$HOME/.local/share/godot/export_templates/4.2.stable"
           mkdir -p "$TEMPLATES"
-          cp /tmp/godot/tpz/templ
+          cp /tmp/godot/tpz/templates/* "$TEMPLATES/"
+
+      - name: Install Android SDK and build tools
+        run: |
+          set -e
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -L -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools-tmp
+          mv /tmp/cmdtools-tmp/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          test -f "$SDK_ROOT/build-tools/34.0.0/source.properties"
+
+      - name: Diagnose build-tools contents
+        run: |
+          BT="$SDK_ROOT/build-tools/34.0.0"
+          echo "=== full listing of build-tools/34.0.0:"
+          ls -la "$BT"
+          echo "=== required tools and executable bit:"
+          for t in aapt aapt2 apksigner zipalign d8 lib/apksigner.jar; do
+            if [ -e "$BT/$t" ]; then
+              echo "FOUND  $t  $(ls -l "$BT/$t" | awk '{print $1}')"
+            else
+              echo "MISSING $t"
+            fi
+          done
+          echo "=== aapt version:"
+          "$BT/aapt" version 2>&1 || echo "aapt failed to run"
+          echo "=== zipalign version:"
+          "$BT/zipalign" -h 2>&1 | head -n 2 || echo "zipalign failed to run"
+
+      - name: Create debug keystore
+        run: |
+          set -e
+          keytool -genkeypair -v -keystore /tmp/debug.keystore -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Create Godot settings and add SDK paths
+        run: |
+          godot --headless --path . --quit > /dev/null 2>&1 || true
+          python3 - <<'PY'
+          import glob, os
+          found = set(glob.glob(os.path.expanduser('~/.config/godot/editor_settings-*.tres')))
+          if not found:
+              found.add(os.path.expanduser('~/.config/godot/editor_settings-4.2.tres'))
+          keys = [
+              'export/android/android_sdk_path = "%s"' % os.environ['SDK_ROOT'],
+              'export/android/java_sdk_path = "%s"' % os.environ.get('JAVA_HOME', ''),
+              'export/android/debug_keystore = "/tmp/debug.keystore"',
+              'export/android/debug_keystore_user = "androiddebugkey"',
+              'export/android/debug_keystore_password = "android"',
+          ]
+          for path in sorted(found):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              text = open(path, encoding='utf-8').read() if os.path.exists(path) else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+              lines = [l for l in text.splitlines() if not l.startswith('export/android/')]
+              if '[resource]' not in lines:
+                  lines += ['', '[resource]']
+              idx = lines.index('[resource]')
+              lines[idx + 1:idx + 1] = keys
+              open(path, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+              print('updated:', path)
+          PY
+
+      - name: Import project
+        run: godot --headless --path . --import --quit || true
+
+      - name: Export APK
+        timeout-minutes: 25
+        run: |
+          set -e
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/mostaganem.apk
+          test -f build/mostaganem.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mostaganem-apk
+          path: build/mostaganem.apk
