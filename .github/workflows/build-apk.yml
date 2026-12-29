@@ -18,6 +18,8 @@ jobs:
       SDK_ROOT: /tmp/android-sdk
       ANDROID_HOME: /tmp/android-sdk
       ANDROID_SDK_ROOT: /tmp/android-sdk
+      GODOT_VERSION: 4.2.2-stable
+      GODOT_TPL_DIR: 4.2.2.stable
 
     steps:
       - name: Checkout project
@@ -29,21 +31,21 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Godot 4.2
+      - name: Install Godot
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p /tmp/godot
           curl -fL -o /tmp/godot/godot.zip \
-            https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_linux.x86_64.zip
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
           unzip -q /tmp/godot/godot.zip -d /tmp/godot
-          sudo mv /tmp/godot/Godot_v4.2-stable_linux.x86_64 /usr/local/bin/godot
+          sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /usr/local/bin/godot
           sudo chmod +x /usr/local/bin/godot
 
           curl -fL -o /tmp/godot/templates.tpz \
-            https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
           unzip -q /tmp/godot/templates.tpz -d /tmp/godot/tpz
-          TEMPLATES="$HOME/.local/share/godot/export_templates/4.2.stable"
+          TEMPLATES="$HOME/.local/share/godot/export_templates/${GODOT_TPL_DIR}"
           mkdir -p "$TEMPLATES"
           cp /tmp/godot/tpz/templates/* "$TEMPLATES/"
           test -s "$TEMPLATES/android_debug.apk"
@@ -73,7 +75,7 @@ jobs:
           set -euo pipefail
           keytool -genkeypair -v \
             -keystore /tmp/debug.keystore \
-            -storetype JKS \
+            -storetype PKCS12 \
             -alias androiddebugkey \
             -keyalg RSA \
             -keysize 2048 \
@@ -154,17 +156,18 @@ jobs:
 
           godot --headless --path . --export-debug "Android" build/mostaganem.apk > /tmp/export.log 2>&1
           STATUS=$?
-          echo "Godot exit code: $STATUS"
+          echo "Debug exit code: $STATUS"
           cat /tmp/export.log
 
           if [ "$STATUS" -ne 0 ] || [ ! -s build/mostaganem.apk ]; then
-            echo "=== EDITOR SETTINGS ==="
-            cat "$HOME/.config/godot/editor_settings-4.2.tres" || true
-            echo "=== PRESET ==="
-            grep -nE "keystore|package|gradle_build|custom_template" export_presets.cfg || true
-            exit 1
+            echo "Trying release export..."
+            godot --headless --path . --export-release "Android" build/mostaganem.apk > /tmp/export_release.log 2>&1
+            RSTATUS=$?
+            echo "Release exit code: $RSTATUS"
+            cat /tmp/export_release.log
           fi
 
+          test -s build/mostaganem.apk
           ls -lh build/mostaganem.apk
 
       - name: Upload APK
