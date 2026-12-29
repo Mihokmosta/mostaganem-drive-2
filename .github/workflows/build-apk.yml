@@ -49,6 +49,7 @@ jobs:
           TPL_DIR="$HOME/.local/share/godot/export_templates/4.2.stable"
           mkdir -p "$TPL_DIR"
           cp -r /tmp/tpz/templates/* "$TPL_DIR/"
+          ls -la "$TPL_DIR" | grep -i android || true
 
       - name: Install Android build tools
         run: |
@@ -75,30 +76,49 @@ jobs:
 
       - name: Patch export_presets.cfg for CI
         run: |
-          if [ -f export_presets.cfg ]; then
-            sed -i 's|gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=false|g' export_presets.cfg
-            sed -i 's|^custom_template/debug=.*|custom_template/debug=""|g' export_presets.cfg
-            sed -i 's|^custom_template/release=.*|custom_template/release=""|g' export_presets.cfg
+          python3 - <<'PY'
+          from pathlib import Path
 
-            set_or_append() {
-              key="$1"
-              val="$2"
-              if grep -q "^${key}=" export_presets.cfg; then
-                sed -i "s|^${key}=.*|${key}=${val}|g" export_presets.cfg
-              else
-                printf '%s=%s\n' "$key" "$val" >> export_presets.cfg
-              fi
-            }
+          p = Path("export_presets.cfg")
+          if not p.exists():
+              print("WARNING: export_presets.cfg not found!")
+              raise SystemExit(0)
 
-            set_or_append 'keystore/debug' '"/tmp/debug.keystore"'
-            set_or_append 'keystore/debug_user' '"androiddebugkey"'
-            set_or_append 'keystore/debug_password' '"android"'
-            set_or_append 'keystore/release' '"/tmp/debug.keystore"'
-            set_or_append 'keystore/release_user' '"androiddebugkey"'
-            set_or_append 'keystore/release_password' '"android"'
-          else
-            echo "WARNING: export_presets.cfg not found!"
-          fi
+          text = p.read_text(encoding="utf-8")
+          text = text.replace("gradle_build/use_gradle_build=true", "gradle_build/use_gradle_build=false")
+
+          updates = {
+              "custom_template/debug": '""',
+              "custom_template/release": '""',
+              "keystore/debug": '"/tmp/debug.keystore"',
+              "keystore/debug_user": '"androiddebugkey"',
+              "keystore/debug_password": '"android"',
+              "keystore/release": '"/tmp/debug.keystore"',
+              "keystore/release_user": '"androiddebugkey"',
+              "keystore/release_password": '"android"',
+          }
+
+          lines = text.splitlines()
+          seen = set()
+          out = []
+          for line in lines:
+              replaced = False
+              for k, v in updates.items():
+                  if line.startswith(k + "="):
+                      out.append(f"{k}={v}")
+                      seen.add(k)
+                      replaced = True
+                      break
+              if not replaced:
+                  out.append(line)
+
+          for k, v in updates.items():
+              if k not in seen:
+                  out.append(f"{k}={v}")
+
+          p.write_text("\n".join(out) + "\n", encoding="utf-8")
+          print(p.read_text(encoding="utf-8"))
+          PY
 
       - name: Export APK
         timeout-minutes: 25
