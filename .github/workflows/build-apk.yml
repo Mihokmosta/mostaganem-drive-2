@@ -61,7 +61,7 @@ jobs:
           mv /tmp/cmdtools-tmp/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
             "platforms;android-33" \
@@ -69,16 +69,13 @@ jobs:
             "build-tools;33.0.2" \
             "build-tools;34.0.0"
 
-          echo "Checking apksigner & zipalign:"
-          find "$SDK_ROOT/build-tools" -maxdepth 2 -name "apksigner" -o -name "zipalign"
-
       - name: Create Debug Keystore
         shell: bash
         run: |
           set -euo pipefail
           keytool -genkeypair -v \
             -keystore /tmp/debug.keystore \
-            -storetype JKS \
+            -storetype PKCS12 \
             -alias androiddebugkey \
             -keyalg RSA \
             -keysize 2048 \
@@ -88,7 +85,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
           test -s /tmp/debug.keystore
 
-      - name: Initialize & Configure Godot Android
+      - name: Configure Godot Android & Presets
         shell: bash
         run: |
           set -euo pipefail
@@ -97,10 +94,13 @@ jobs:
 
           python3 - <<'PY'
           import glob, os
-          config_dir = os.path.expanduser("~/.config/godot")
-          paths = glob.glob(os.path.join(config_dir, "editor_settings-*.tres")) or [
-              os.path.join(config_dir, "editor_settings-4.2.tres")
-          ]
+          from pathlib import Path
+
+          config_dir = Path.home() / ".config/godot"
+          paths = [Path(p) for p in glob.glob(str(config_dir / "editor_settings-*.tres"))]
+          if not paths:
+              paths = [config_dir / "editor_settings-4.2.tres"]
+
           sdk = os.environ["SDK_ROOT"]
           java = os.environ["JAVA_HOME"]
           settings = [
@@ -110,54 +110,51 @@ jobs:
               'export/android/debug_keystore_user = "androiddebugkey"',
               'export/android/debug_keystore_password = "android"',
           ]
+
           for path in paths:
-              content = open(path, encoding="utf-8").read() if os.path.exists(path) else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+              content = path.read_text(encoding="utf-8") if path.exists() else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
               lines = [l for l in content.splitlines() if not l.startswith("export/android/")]
               if "[resource]" not in lines:
                   lines.extend(["", "[resource]"])
               idx = lines.index("[resource]")
               lines[idx + 1:idx + 1] = settings
-              open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
-              print("Configured:", path)
-          PY
+              path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              print("=== EDITOR SETTINGS:", path)
+              print("\n".join(settings))
 
-      - name: Patch export_presets.cfg
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("export_presets.cfg")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace("gradle_build/use_gradle_build=true", "gradle_build/use_gradle_build=false")
-          updates = {
-              "custom_template/debug": '""',
-              "custom_template/release": '""',
-              "keystore/debug": '"/tmp/debug.keystore"',
-              "keystore/debug_user": '"androiddebugkey"',
-              "keystore/debug_password": '"android"',
-              "keystore/release": '"/tmp/debug.keystore"',
-              "keystore/release_user": '"androiddebugkey"',
-              "keystore/release_password": '"android"',
-          }
-          lines = text.splitlines()
-          seen = set()
-          out = []
-          for line in lines:
-              replaced = False
+          cfg = Path("export_presets.cfg")
+          if cfg.exists():
+              text = cfg.read_text(encoding="utf-8")
+              text = text.replace("gradle_build/use_gradle_build=true", "gradle_build/use_gradle_build=false")
+              updates = {
+                  "custom_template/debug": '""',
+                  "custom_template/release": '""',
+                  "keystore/debug": '"/tmp/debug.keystore"',
+                  "keystore/debug_user": '"androiddebugkey"',
+                  "keystore/debug_password": '"android"',
+                  "keystore/release": '"/tmp/debug.keystore"',
+                  "keystore/release_user": '"androiddebugkey"',
+                  "keystore/release_password": '"android"',
+              }
+              lines = text.splitlines()
+              seen = set()
+              out = []
+              for line in lines:
+                  replaced = False
+                  for k, v in updates.items():
+                      if line.startswith(k + "="):
+                          out.append(f"{k}={v}")
+                          seen.add(k)
+                          replaced = True
+                          break
+                  if not replaced:
+                      out.append(line)
               for k, v in updates.items():
-                  if line.startswith(k + "="):
+                  if k not in seen:
                       out.append(f"{k}={v}")
-                      seen.add(k)
-                      replaced = True
-                      break
-              if not replaced:
-                  out.append(line)
-          for k, v in updates.items():
-              if k not in seen:
-                  out.append(f"{k}={v}")
-          p.write_text("\n".join(out) + "\n", encoding="utf-8")
-          print(p.read_text(encoding="utf-8"))
+              cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
+              print("=== EXPORT PRESETS ===")
+              print(cfg.read_text(encoding="utf-8"))
           PY
 
       - name: Import Godot Project
@@ -172,18 +169,22 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p build
+
+          echo "=== CHECK TOOLS ==="
+          ls -la "$HOME/.local/share/godot/export_templates/4.2.stable/android_"*.apk
+          find "$SDK_ROOT/build-tools" -maxdepth 2 -type f | sort
+
           godot --headless --verbose --path . --export-debug "Android" build/mostaganem.apk > /tmp/export.log 2>&1
           STATUS=$?
           echo "Godot exit code: $STATUS"
           cat /tmp/export.log
 
           if [ "$STATUS" -ne 0 ] || [ ! -s build/mostaganem.apk ]; then
-            echo "Retrying with package/signed=false for diagnostics..."
-            sed -i 's|^package/signed=true|package/signed=false|g' export_presets.cfg
-            godot --headless --verbose --path . --export-debug "Android" build/mostaganem.apk > /tmp/export_unsigned.log 2>&1 || true
-            cat /tmp/export_unsigned.log
+            echo "ERROR: APK was not created."
             exit 1
           fi
+
+          ls -lh build/mostaganem.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
