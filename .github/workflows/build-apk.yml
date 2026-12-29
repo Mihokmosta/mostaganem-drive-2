@@ -22,12 +22,12 @@ jobs:
 
     steps:
 
-      # 1. Download project
+      # 1. Checkout project
       - name: Checkout project
         uses: actions/checkout@v4
 
-      # 2. Install Java
-      - name: Setup Java 17
+      # 2. Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -35,6 +35,7 @@ jobs:
 
       # 3. Install Godot 4.2
       - name: Install Godot 4.2
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -64,14 +65,13 @@ jobs:
           echo "Godot version:"
           godot --version
 
-          echo "Checking Android templates:"
-          ls -lh "$TEMPLATES"
-
+          echo "Checking Android export templates:"
           test -s "$TEMPLATES/android_debug.apk"
           test -s "$TEMPLATES/android_release.apk"
 
       # 4. Install Android SDK
       - name: Install Android SDK
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -94,24 +94,33 @@ jobs:
 
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
+            "platforms;android-33" \
             "platforms;android-34" \
+            "build-tools;33.0.2" \
             "build-tools;34.0.0" \
             "cmdline-tools;latest" \
             "cmake;3.10.2.4988404" \
             "ndk;23.2.8568313"
 
-          echo "Checking Android SDK..."
+          echo "========== SDK CHECK =========="
 
+          test -f "$SDK_ROOT/platforms/android-33/android.jar"
           test -f "$SDK_ROOT/platforms/android-34/android.jar"
 
+          test -f "$SDK_ROOT/build-tools/33.0.2/source.properties"
           test -f "$SDK_ROOT/build-tools/34.0.0/source.properties"
 
-          test -f "$SDK_ROOT/build-tools/34.0.0/apksigner"
+          echo "Build tools 33:"
+          cat "$SDK_ROOT/build-tools/33.0.2/source.properties"
 
-          echo "Android SDK installed successfully."
+          echo "Build tools 34:"
+          cat "$SDK_ROOT/build-tools/34.0.0/source.properties"
 
-      # 5. Create Debug Keystore
+          echo "Android SDK installation successful."
+
+      # 5. Create debug keystore
       - name: Create Debug Keystore
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -128,16 +137,20 @@ jobs:
 
           test -s /tmp/debug.keystore
 
-      # 6. Initialize Godot and configure SDK
-      - name: Configure Godot Android SDK
+      # 6. Initialize Godot
+      - name: Initialize Godot
         run: |
           set -euo pipefail
 
           mkdir -p "$HOME/.config/godot"
 
-          echo "Initializing Godot editor..."
-
           godot --headless --editor --path . --quit
+
+      # 7. Configure Godot Android SDK
+      - name: Configure Godot Android
+        shell: bash
+        run: |
+          set -euo pipefail
 
           python3 - <<'PY'
           import glob
@@ -151,7 +164,7 @@ jobs:
 
           if not paths:
               paths = [
-                  os.path.join(config_dir, "editor_settings-4.tres")
+                  os.path.join(config_dir, "editor_settings-4.2.tres")
               ]
 
           sdk = os.environ["SDK_ROOT"]
@@ -194,34 +207,40 @@ jobs:
               print("Configured:", path)
           PY
 
-      # 7. Check project files
+          echo "Godot Android settings configured."
+
+      # 8. Verify project
       - name: Verify Project Files
+        shell: bash
         run: |
           set -euo pipefail
 
-          echo "Checking project..."
+          echo "========== PROJECT FILES =========="
 
           test -f project.godot
           test -f export_presets.cfg
-          test -f main.tscn
 
-          echo "Project settings:"
-          cat project.godot
+          echo "Project file found."
+          echo "Export presets found."
 
-          echo "Android export preset:"
-          cat export_presets.cfg
+          echo "========== ANDROID PRESET =========="
 
-      # 8. Import Godot project
+          grep -n -E \
+            'name=|platform=|unique_name=|package/|version/|architectures/|gradle_build/' \
+            export_presets.cfg || true
+
+      # 9. Import project
       - name: Import Godot Project
         run: |
           set -euo pipefail
 
           godot --headless --path . --import --quit
 
-          echo "Import completed."
+          echo "Project import completed."
 
-      # 9. Verify environment
+      # 10. Verify build environment
       - name: Verify Build Environment
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -231,7 +250,10 @@ jobs:
           echo "========== GODOT =========="
           godot --version
 
-          echo "========== ANDROID PLATFORMS =========="
+          echo "========== SDK PATH =========="
+          echo "$ANDROID_HOME"
+
+          echo "========== PLATFORMS =========="
           ls -la "$SDK_ROOT/platforms"
 
           echo "========== BUILD TOOLS =========="
@@ -241,14 +263,15 @@ jobs:
           ls -la "$SDK_ROOT/ndk"
 
           echo "========== EXPORT TEMPLATES =========="
-          ls -lh "$HOME/.local/share/godot/export_templates/4.2.stable"
+          ls -lh \
+            "$HOME/.local/share/godot/export_templates/4.2.stable"
 
           echo "========== KEYSTORE =========="
           test -s /tmp/debug.keystore
 
           echo "Environment verification completed."
 
-      # 10. Export APK with complete diagnostics
+      # 11. Export APK
       - name: Export APK
         timeout-minutes: 25
         shell: bash
@@ -259,8 +282,6 @@ jobs:
 
           echo "Starting Mostaganem Drive APK export..."
 
-          set +e
-
           godot --headless --verbose \
             --path . \
             --export-debug "Android" \
@@ -268,8 +289,6 @@ jobs:
             2>&1 | tee /tmp/export.log
 
           EXPORT_STATUS=${PIPESTATUS[0]}
-
-          set -e
 
           echo ""
           echo "========== EXPORT DIAGNOSTICS =========="
@@ -287,7 +306,7 @@ jobs:
               /tmp/export.log || true
 
             echo ""
-            echo "========== LAST 150 LOG LINES =========="
+            echo "========== LAST 150 LINES =========="
 
             tail -n 150 /tmp/export.log
 
@@ -299,12 +318,11 @@ jobs:
             exit 1
           fi
 
-          echo ""
-          echo "========== APK SUCCESS =========="
+          echo "========== APK CREATED =========="
 
           ls -lh build/mostaganem.apk
 
-      # 11. Upload APK
+      # 12. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
