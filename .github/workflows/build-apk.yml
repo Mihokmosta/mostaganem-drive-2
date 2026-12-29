@@ -69,6 +69,8 @@ jobs:
             "platforms;android-33" \
             "build-tools;33.0.2"
 
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list_installed || true
+
       - name: Create Debug Keystore
         shell: bash
         run: |
@@ -147,27 +149,31 @@ jobs:
           set -euo pipefail
           godot --headless --path . --import --quit
 
-      - name: Export APK
+      - name: Export APK & Diagnostics
         timeout-minutes: 25
         shell: bash
         run: |
           set -uo pipefail
           mkdir -p build
 
+          echo "=== CHECKING TOOLS ==="
+          which jarsigner || true
+          ls -la "$SDK_ROOT/platform-tools/adb" "$SDK_ROOT/build-tools/33.0.2/apksigner" "$SDK_ROOT/build-tools/33.0.2/zipalign" || true
+
+          echo "=== TRYING APK EXPORT ==="
           godot --headless --path . --export-debug "Android" build/mostaganem.apk > /tmp/export.log 2>&1
           STATUS=$?
           echo "Debug exit code: $STATUS"
           cat /tmp/export.log
 
-          if [ "$STATUS" -ne 0 ] || [ ! -s build/mostaganem.apk ]; then
-            echo "Trying release export..."
-            godot --headless --path . --export-release "Android" build/mostaganem.apk > /tmp/export_release.log 2>&1
-            RSTATUS=$?
-            echo "Release exit code: $RSTATUS"
-            cat /tmp/export_release.log
+          if [ ! -s build/mostaganem.apk ]; then
+            echo "=== TRYING PACK EXPORT (VERIFY PROJECT) ==="
+            godot --headless --path . --export-pack "Android" build/mostaganem.pck > /tmp/pack.log 2>&1 || true
+            cat /tmp/pack.log
+            ls -lh build/mostaganem.pck 2>/dev/null || true
+            exit 1
           fi
 
-          test -s build/mostaganem.apk
           ls -lh build/mostaganem.apk
 
       - name: Upload APK
