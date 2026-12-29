@@ -9,7 +9,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container: barichello/godot-ci:4.2
     env:
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
@@ -24,19 +23,25 @@ jobs:
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Install tools
+      - name: Install Godot 4.2 engine
         run: |
-          apt-get update -qq
-          apt-get install -y -qq curl unzip
+          curl -L -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godotbin
+          sudo mv /tmp/godotbin/Godot_v4.2-stable_linux.x86_64 /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
 
-      - name: Install Godot export templates
+      - name: Install export templates
         run: |
-          curl -L -o /tmp/templates.tpz \
-            https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+          curl -L -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
           unzip -q /tmp/templates.tpz -d /tmp/tpz
           mkdir -p "$HOME/.local/share/godot/export_templates/4.2.stable"
           cp /tmp/tpz/templates/* "$HOME/.local/share/godot/export_templates/4.2.stable/"
-          ls "$HOME/.local/share/godot/export_templates/4.2.stable/" | grep android
+
+      - name: Configure Android SDK and Java paths
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          printf '%s\n' '[gd_resource type="EditorSettings" format=3]' '' '[resource]' "export/android/android_sdk_path = \"$ANDROID_HOME\"" "export/android/java_sdk_path = \"$JAVA_HOME\"" > "$HOME/.config/godot/editor_settings-4.2.tres"
+          cat "$HOME/.config/godot/editor_settings-4.2.tres"
 
       - name: Export APK
         timeout-minutes: 25
