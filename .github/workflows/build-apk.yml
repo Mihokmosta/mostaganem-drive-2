@@ -50,24 +50,6 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           test -f "$SDK_ROOT/build-tools/34.0.0/source.properties"
 
-      - name: Diagnose build-tools contents
-        run: |
-          BT="$SDK_ROOT/build-tools/34.0.0"
-          echo "=== full listing of build-tools/34.0.0:"
-          ls -la "$BT"
-          echo "=== required tools and executable bit:"
-          for t in aapt aapt2 apksigner zipalign d8 lib/apksigner.jar; do
-            if [ -e "$BT/$t" ]; then
-              echo "FOUND  $t  $(ls -l "$BT/$t" | awk '{print $1}')"
-            else
-              echo "MISSING $t"
-            fi
-          done
-          echo "=== aapt version:"
-          "$BT/aapt" version 2>&1 || echo "aapt failed to run"
-          echo "=== zipalign version:"
-          "$BT/zipalign" -h 2>&1 | head -n 2 || echo "zipalign failed to run"
-
       - name: Create debug keystore
         run: |
           set -e
@@ -100,18 +82,26 @@ jobs:
               idx = lines.index('[resource]')
               lines[idx + 1:idx + 1] = keys
               open(path, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-              print('updated:', path)
           PY
 
       - name: Import project
         run: godot --headless --path . --import --quit || true
+
+      - name: Diagnose target SDK requirement
+        run: |
+          echo "=== SDK values in export_presets.cfg:"
+          grep -iE 'sdk|version|target|min' export_presets.cfg || echo "none found"
+          echo "=== source.properties of build-tools 34.0.0:"
+          cat "$SDK_ROOT/build-tools/34.0.0/source.properties"
 
       - name: Export APK
         timeout-minutes: 25
         run: |
           set -e
           mkdir -p build
-          godot --headless --path . --export-debug "Android" build/mostaganem.apk
+          godot --headless --verbose --path . --export-debug "Android" build/mostaganem.apk > /tmp/export.log 2>&1 || true
+          echo "=== first lines mentioning build tools or SDK:"
+          grep -iE 'build tools|sdk|target' /tmp/export.log | head -n 10 || echo "no matches"
           test -f build/mostaganem.apk
 
       - name: Upload APK
