@@ -54,7 +54,10 @@ jobs:
         run: |
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-33" "build-tools;33.0.2" \
+            "platforms;android-34" "build-tools;34.0.0"
 
       - name: Configure Godot Android paths
         run: |
@@ -93,7 +96,6 @@ jobs:
             set_or_append 'keystore/release' '"/tmp/debug.keystore"'
             set_or_append 'keystore/release_user' '"androiddebugkey"'
             set_or_append 'keystore/release_password' '"android"'
-            tail -n 20 export_presets.cfg
           else
             echo "WARNING: export_presets.cfg not found!"
           fi
