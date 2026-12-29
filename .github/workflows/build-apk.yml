@@ -46,7 +46,10 @@ jobs:
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          test -d "$SDK_ROOT/build-tools/34.0.0"
+          test -f "$SDK_ROOT/build-tools/34.0.0/aapt"
+          test -f "$SDK_ROOT/build-tools/34.0.0/apksigner"
+          test -f "$SDK_ROOT/build-tools/34.0.0/source.properties"
+          cat "$SDK_ROOT/build-tools/34.0.0/source.properties"
 
       - name: Create debug keystore
         run: |
@@ -70,11 +73,13 @@ jobs:
           export/android/debug_keystore = "/tmp/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
+          export/android/adb = "$SDK_ROOT/platform-tools/adb"
           EOF
-          echo "--- written to $CONF_DIR ---"
           cat "$CONF_DIR/editor_settings-4.2.tres"
-          echo "--- build tools available ---"
-          ls "$SDK_ROOT/build-tools"
+
+      - name: Start adb server
+        run: |
+          "$SDK_ROOT/platform-tools/adb" start-server || true
 
       - name: Import project
         run: godot --headless --path . --import --quit || true
