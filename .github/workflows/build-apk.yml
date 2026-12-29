@@ -49,7 +49,6 @@ jobs:
           TPL_DIR="$HOME/.local/share/godot/export_templates/4.2.stable"
           mkdir -p "$TPL_DIR"
           cp -r /tmp/tpz/templates/* "$TPL_DIR/"
-          ls -la "$TPL_DIR" | grep -i android || true
 
       - name: Install Android build tools
         run: |
@@ -74,57 +73,18 @@ jobs:
           export/android/debug_keystore_password = "android"
           EOF
 
-      - name: Patch export_presets.cfg for CI
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("export_presets.cfg")
-          if not p.exists():
-              print("WARNING: export_presets.cfg not found!")
-              raise SystemExit(0)
-
-          text = p.read_text(encoding="utf-8")
-          text = text.replace("gradle_build/use_gradle_build=true", "gradle_build/use_gradle_build=false")
-
-          updates = {
-              "custom_template/debug": '""',
-              "custom_template/release": '""',
-              "keystore/debug": '"/tmp/debug.keystore"',
-              "keystore/debug_user": '"androiddebugkey"',
-              "keystore/debug_password": '"android"',
-              "keystore/release": '"/tmp/debug.keystore"',
-              "keystore/release_user": '"androiddebugkey"',
-              "keystore/release_password": '"android"',
-          }
-
-          lines = text.splitlines()
-          seen = set()
-          out = []
-          for line in lines:
-              replaced = False
-              for k, v in updates.items():
-                  if line.startswith(k + "="):
-                      out.append(f"{k}={v}")
-                      seen.add(k)
-                      replaced = True
-                      break
-              if not replaced:
-                  out.append(line)
-
-          for k, v in updates.items():
-              if k not in seen:
-                  out.append(f"{k}={v}")
-
-          p.write_text("\n".join(out) + "\n", encoding="utf-8")
-          print(p.read_text(encoding="utf-8"))
-          PY
-
       - name: Export APK
         timeout-minutes: 25
         run: |
           mkdir -p build
-          godot --headless --export-debug "Android" build/mostaganem.apk 2>&1 | grep -vE "is not exposed, skipping\.$"
+          echo "=== CHECKING PROJECT FILES ==="
+          ls -la
+          echo "=== CHECKING TEMPLATES ==="
+          ls -la "$HOME/.local/share/godot/export_templates/4.2.stable/" | grep -i android || true
+          echo "=== IMPORTING PROJECT ==="
+          godot --headless --import --quit || true
+          echo "=== EXPORTING APK ==="
+          godot --headless --export-debug "Android" build/mostaganem.apk 2>&1 | tee /tmp/export.log
           test -f build/mostaganem.apk
 
       - name: Upload APK
