@@ -46,16 +46,15 @@ jobs:
         run: |
           curl -L -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
           unzip -q /tmp/templates.tpz -d /tmp/tpz
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.2.stable"
-          cp -r /tmp/tpz/templates/* "$HOME/.local/share/godot/export_templates/4.2.stable/"
-          ls -la "$HOME/.local/share/godot/export_templates/4.2.stable/" | head -n 30
+          TPL_DIR="$HOME/.local/share/godot/export_templates/4.2.stable"
+          mkdir -p "$TPL_DIR"
+          cp -r /tmp/tpz/templates/* "$TPL_DIR/"
 
       - name: Install Android build tools
         run: |
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          ls -la "$SDK_ROOT/build-tools/34.0.0"
 
       - name: Configure Godot Android paths
         run: |
@@ -71,17 +70,30 @@ jobs:
           export/android/debug_keystore_password = "android"
           EOF
 
-      - name: Patch and inspect export_presets.cfg
+      - name: Patch export_presets.cfg for CI
         run: |
           if [ -f export_presets.cfg ]; then
             sed -i 's|gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=false|g' export_presets.cfg
-            sed -i 's|^keystore/debug=.*|keystore/debug="/tmp/debug.keystore"|g' export_presets.cfg
-            sed -i 's|^keystore/debug_user=.*|keystore/debug_user="androiddebugkey"|g' export_presets.cfg
-            sed -i 's|^keystore/debug_password=.*|keystore/debug_password="android"|g' export_presets.cfg
-            sed -i 's|^keystore/release=.*|keystore/release="/tmp/debug.keystore"|g' export_presets.cfg
-            sed -i 's|^keystore/release_user=.*|keystore/release_user="androiddebugkey"|g' export_presets.cfg
-            sed -i 's|^keystore/release_password=.*|keystore/release_password="android"|g' export_presets.cfg
-            grep -nE "name=|unique_name|gradle_build|keystore|target_sdk|min_sdk|custom_template" export_presets.cfg || true
+            sed -i 's|^custom_template/debug=.*|custom_template/debug=""|g' export_presets.cfg
+            sed -i 's|^custom_template/release=.*|custom_template/release=""|g' export_presets.cfg
+
+            set_or_append() {
+              key="$1"
+              val="$2"
+              if grep -q "^${key}=" export_presets.cfg; then
+                sed -i "s|^${key}=.*|${key}=${val}|g" export_presets.cfg
+              else
+                printf '%s=%s\n' "$key" "$val" >> export_presets.cfg
+              fi
+            }
+
+            set_or_append 'keystore/debug' '"/tmp/debug.keystore"'
+            set_or_append 'keystore/debug_user' '"androiddebugkey"'
+            set_or_append 'keystore/debug_password' '"android"'
+            set_or_append 'keystore/release' '"/tmp/debug.keystore"'
+            set_or_append 'keystore/release_user' '"androiddebugkey"'
+            set_or_append 'keystore/release_password' '"android"'
+            tail -n 20 export_presets.cfg
           else
             echo "WARNING: export_presets.cfg not found!"
           fi
@@ -90,7 +102,7 @@ jobs:
         timeout-minutes: 25
         run: |
           mkdir -p build
-          godot --headless --export-debug "Android" build/mostaganem.apk 2>&1 | grep -vE "is not exposed, skipping\.$" || true
+          godot --headless --export-debug "Android" build/mostaganem.apk 2>&1 | grep -vE "is not exposed, skipping\.$"
           test -f build/mostaganem.apk
 
       - name: Upload APK
