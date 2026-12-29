@@ -33,24 +33,9 @@ jobs:
         run: |
           TARGET_DIR="/github/home/.local/share/godot/export_templates/4.2.stable"
           mkdir -p "$TARGET_DIR"
-          FOUND_DIR=""
-          for d in \
-            "/root/.local/share/godot/export_templates/4.2.stable" \
-            "/usr/local/share/godot/export_templates/4.2.stable" \
-            "/opt/godot/export_templates/4.2.stable"
-          do
-            if [ -f "$d/android_debug.apk" ]; then
-              FOUND_DIR="$d"
-              break
-            fi
-          done
-          if [ -n "$FOUND_DIR" ]; then
-            cp -rn "$FOUND_DIR/"* "$TARGET_DIR/" || true
-          else
-            curl -L -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
-            unzip -q /tmp/templates.tpz -d /tmp/tpz
-            cp -r /tmp/tpz/templates/* "$TARGET_DIR/"
-          fi
+          curl -L -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/tpz
+          cp -r /tmp/tpz/templates/* "$TARGET_DIR/"
 
       - name: Create debug keystore
         run: |
@@ -63,23 +48,18 @@ jobs:
         run: |
           SDK=/usr/lib/android-sdk
           SDKMANAGER=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          echo "Using: $SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          ls "$SDK/build-tools"
 
       - name: Configure Godot Android SDK and EditorSettings
         run: |
           SDK_PATH=/usr/lib/android-sdk
-          test -d "$SDK_PATH/build-tools/34.0.0" || { echo "build-tools 34.0.0 missing"; exit 1; }
           JAVA_PATH="$JAVA_HOME"
           if [ -z "$JAVA_PATH" ] || [ ! -d "$JAVA_PATH" ]; then
             JAVA_PATH=$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")
           fi
-          echo "SDK_PATH=$SDK_PATH"
-          echo "JAVA_PATH=$JAVA_PATH"
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.2.tres" <<EOF
+          mkdir -p "/github/home/.config/godot"
+          cat > "/github/home/.config/godot/editor_settings-4.2.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -95,8 +75,6 @@ jobs:
           CFG="$PROJ_DIR/export_presets.cfg"
           if [ -f "$CFG" ]; then
             sed -i 's|gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=false|g' "$CFG"
-            sed -i 's|^custom_template/debug=.*|custom_template/debug=""|g' "$CFG"
-            sed -i 's|^custom_template/release=.*|custom_template/release=""|g' "$CFG"
             set_or_append() {
               key="$1"
               val="$2"
@@ -116,25 +94,27 @@ jobs:
       - name: Import project
         run: godot --headless --path "$PROJ_DIR" --import --quit || true
 
-      - name: Diagnose export setup
-        run: |
-          echo "--- editor settings ---"
-          cat "$HOME/.config/godot/editor_settings-4.2.tres"
-          echo "--- android preset ---"
-          sed -n '/preset.0.options/,$p' "$PROJ_DIR/export_presets.cfg" | head -n 80
-          echo "--- keystore ---"
-          ls -la /tmp/debug.keystore
-          echo "--- templates ---"
-          ls "$HOME/.local/share/godot/export_templates/4.2.stable" | head -n 20
-          echo "--- java ---"
-          java -version 2>&1 | head -n 2
-
       - name: Export APK
         timeout-minutes: 25
         run: |
           mkdir -p "$PROJ_DIR/build"
           godot --headless --verbose --path "$PROJ_DIR" --export-debug "Android" "$GITHUB_WORKSPACE/$PROJ_DIR/build/mostaganem.apk"
           test -f "$GITHUB_WORKSPACE/$PROJ_DIR/build/mostaganem.apk"
+
+      - name: Diagnose export setup
+        if: always()
+        run: |
+          echo "=== HOME: $HOME"
+          echo "=== Settings in HOME:"
+          cat "$HOME/.config/godot/editor_settings-4.2.tres" || echo "missing"
+          echo "=== Settings in /github/home:"
+          cat /github/home/.config/godot/editor_settings-4.2.tres || echo "missing"
+          echo "=== Android preset in export_presets.cfg:"
+          cat "$PROJ_DIR/export_presets.cfg" || echo "missing"
+          echo "=== Project root files:"
+          ls -la "$PROJ_DIR"
+          echo "=== Build tools:"
+          ls /usr/lib/android-sdk/build-tools || echo "missing"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
