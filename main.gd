@@ -150,7 +150,9 @@ func _build_buildings(d: Dictionary) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mesh := st.commit()
 	mesh.surface_set_material(0, mat)
-	_add_static(mesh, Vector3.ZERO)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	add_child(mi)
 
 func _add_static(mesh: Mesh, pos: Vector3) -> void:
 	var body := StaticBody3D.new()
