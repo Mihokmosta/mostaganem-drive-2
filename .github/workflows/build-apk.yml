@@ -45,14 +45,12 @@ jobs:
           unzip -q /tmp/templates.tpz -d /tmp/tpz
           mkdir -p "$HOME/.local/share/godot/export_templates/4.2.stable"
           cp -r /tmp/tpz/templates/* "$HOME/.local/share/godot/export_templates/4.2.stable/"
-          ls -la "$HOME/.local/share/godot/export_templates/4.2.stable/"
 
       - name: Install Android build tools
         run: |
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          ls -la "$SDK_ROOT/build-tools/"
 
       - name: Configure Godot Android paths
         run: |
@@ -67,12 +65,15 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
           EOF
-          cat "$HOME/.config/godot/editor_settings-4.2.tres"
 
-      - name: Check export presets
+      - name: Patch export_presets.cfg for CI
         run: |
           if [ -f export_presets.cfg ]; then
-            cat export_presets.cfg
+            sed -i 's|gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=false|g' export_presets.cfg
+            sed -i 's|^keystore/debug=.*|keystore/debug="/tmp/debug.keystore"|g' export_presets.cfg
+            sed -i 's|^keystore/debug_user=.*|keystore/debug_user="androiddebugkey"|g' export_presets.cfg
+            sed -i 's|^keystore/debug_password=.*|keystore/debug_password="android"|g' export_presets.cfg
+            grep -nE "name=|unique_name|gradle_build|keystore|target_sdk|min_sdk" export_presets.cfg || true
           else
             echo "WARNING: export_presets.cfg not found!"
           fi
