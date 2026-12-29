@@ -36,17 +36,13 @@ jobs:
           mkdir -p "$TEMPLATES"
           cp /tmp/godot/tpz/templates/* "$TEMPLATES/"
 
-      - name: Install Android SDK command-line tools
+      - name: Install Android SDK and build tools
         run: |
           set -e
           mkdir -p "$SDK_ROOT/cmdline-tools"
           curl -L -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
           unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools-tmp
           mv /tmp/cmdtools-tmp/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
-
-      - name: Install Android build tools 34.0.0
-        run: |
-          set -e
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
@@ -63,8 +59,9 @@ jobs:
       - name: Write Godot editor settings
         run: |
           set -e
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.2.tres" <<EOF
+          CONF_DIR="$HOME/.config/godot"
+          mkdir -p "$CONF_DIR"
+          cat > "$CONF_DIR/editor_settings-4.2.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -74,7 +71,10 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
           EOF
-          cat "$HOME/.config/godot/editor_settings-4.2.tres"
+          echo "--- written to $CONF_DIR ---"
+          cat "$CONF_DIR/editor_settings-4.2.tres"
+          echo "--- build tools available ---"
+          ls "$SDK_ROOT/build-tools"
 
       - name: Import project
         run: godot --headless --path . --import --quit || true
