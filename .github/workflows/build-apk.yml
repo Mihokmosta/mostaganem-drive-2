@@ -1,14 +1,20 @@
+
 name: Build Android APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
     env:
       SDK_ROOT: /tmp/android-sdk
       ANDROID_HOME: /tmp/android-sdk
@@ -16,96 +22,184 @@ jobs:
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Godot 4.2 engine and export templates
+      - name: Install Godot 4.2
         run: |
           set -e
+
           mkdir -p /tmp/godot
-          curl -L -o /tmp/godot/godot.zip https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_linux.x86_64.zip
+
+          curl -fL -o /tmp/godot/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_linux.x86_64.zip
+
           unzip -q /tmp/godot/godot.zip -d /tmp/godot
+
           sudo mv /tmp/godot/Godot_v4.2-stable_linux.x86_64 /usr/local/bin/godot
           sudo chmod +x /usr/local/bin/godot
-          curl -L -o /tmp/godot/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+
+          curl -fL -o /tmp/godot/templates.tpz \
+            https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+
           unzip -q /tmp/godot/templates.tpz -d /tmp/godot/tpz
+
           TEMPLATES="$HOME/.local/share/godot/export_templates/4.2.stable"
+
           mkdir -p "$TEMPLATES"
           cp /tmp/godot/tpz/templates/* "$TEMPLATES/"
 
-      - name: Install Android SDK and build tools
-        run: |
-          set -e
-          mkdir -p "$SDK_ROOT/cmdline-tools"
-          curl -L -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools-tmp
-          mv /tmp/cmdtools-tmp/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          test -f "$SDK_ROOT/build-tools/34.0.0/source.properties"
+          godot --version
 
-      - name: Create debug keystore
+      - name: Install Android SDK
         run: |
           set -e
-          keytool -genkeypair -v -keystore /tmp/debug.keystore -alias androiddebugkey \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass android -keypass android \
+
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+
+          curl -fL -o /tmp/cmdtools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+
+          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools-tmp
+
+          mv /tmp/cmdtools-tmp/cmdline-tools \
+            "$SDK_ROOT/cmdline-tools/latest"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-33" \
+            "build-tools;33.0.2" \
+            "cmdline-tools;latest" \
+            "cmake;3.10.2.4988404" \
+            "ndk;23.2.8568313"
+
+          test -f "$SDK_ROOT/build-tools/33.0.2/source.properties"
+          test -d "$SDK_ROOT/platforms/android-33"
+
+      - name: Create Debug Keystore
+        run: |
+          set -e
+
+          keytool -genkeypair -v \
+            -keystore /tmp/debug.keystore \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass android \
+            -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Create Godot settings and add SDK paths
+      - name: Configure Godot Android SDK
         run: |
-          godot --headless --path . --quit > /dev/null 2>&1 || true
+          set -e
+
+          godot --headless --path . --quit || true
+
           python3 - <<'PY'
           import glob, os
-          found = set(glob.glob(os.path.expanduser('~/.config/godot/editor_settings-*.tres')))
-          if not found:
-              found.add(os.path.expanduser('~/.config/godot/editor_settings-4.2.tres'))
+
+          sdk = os.environ["SDK_ROOT"]
+          java = os.environ["JAVA_HOME"]
+
+          paths = glob.glob(
+              os.path.expanduser("~/.config/godot/editor_settings-*.tres")
+          )
+
+          if not paths:
+              paths = [
+                  os.path.expanduser(
+                      "~/.config/godot/editor_settings-4.2.tres"
+                  )
+              ]
+
           keys = [
-              'export/android/android_sdk_path = "%s"' % os.environ['SDK_ROOT'],
-              'export/android/java_sdk_path = "%s"' % os.environ.get('JAVA_HOME', ''),
+              f'export/android/android_sdk_path = "{sdk}"',
+              f'export/android/java_sdk_path = "{java}"',
               'export/android/debug_keystore = "/tmp/debug.keystore"',
               'export/android/debug_keystore_user = "androiddebugkey"',
               'export/android/debug_keystore_password = "android"',
           ]
-          for path in sorted(found):
+
+          for path in paths:
               os.makedirs(os.path.dirname(path), exist_ok=True)
-              text = open(path, encoding='utf-8').read() if os.path.exists(path) else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
-              lines = [l for l in text.splitlines() if not l.startswith('export/android/')]
-              if '[resource]' not in lines:
-                  lines += ['', '[resource]']
-              idx = lines.index('[resource]')
-              lines[idx + 1:idx + 1] = keys
-              open(path, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+
+              if os.path.exists(path):
+                  with open(path, encoding="utf-8") as f:
+                      content = f.read()
+              else:
+                  content = (
+                      '[gd_resource type="EditorSettings" format=3]\n\n'
+                      '[resource]\n'
+                  )
+
+              lines = [
+                  line for line in content.splitlines()
+                  if not line.startswith("export/android/")
+              ]
+
+              if "[resource]" not in lines:
+                  lines += ["", "[resource]"]
+
+              index = lines.index("[resource]")
+              lines[index + 1:index + 1] = keys
+
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
           PY
 
-      - name: Import project
-        run: godot --headless --path . --import --quit || true
-
-      - name: Diagnose target SDK requirement
+      - name: Import Godot Project
         run: |
-          echo "=== SDK values in export_presets.cfg:"
-          grep -iE 'sdk|version|target|min' export_presets.cfg || echo "none found"
-          echo "=== source.properties of build-tools 34.0.0:"
-          cat "$SDK_ROOT/build-tools/34.0.0/source.properties"
+          set -e
+          godot --headless --path . --import --quit
+
+      - name: Verify Android SDK
+        run: |
+          set -e
+
+          echo "Java:"
+          java -version
+
+          echo "Android SDK:"
+          ls "$SDK_ROOT/platforms"
+
+          echo "Build Tools:"
+          ls "$SDK_ROOT/build-tools"
+
+          echo "Godot:"
+          godot --version
 
       - name: Export APK
         timeout-minutes: 25
         run: |
           set -e
           mkdir -p build
-          godot --headless --verbose --path . --export-debug "Android" build/mostaganem.apk > /tmp/export.log 2>&1 || true
-          echo "=== first lines mentioning build tools or SDK:"
-          grep -iE 'build tools|sdk|target' /tmp/export.log | head -n 10 || echo "no matches"
-          test -f build/mostaganem.apk
+
+          godot --headless --verbose \
+            --path . \
+            --export-debug "Android" \
+            build/mostaganem.apk 2>&1 | tee /tmp/export.log
+
+          test -s build/mostaganem.apk
+
+          echo "APK successfully created!"
+          ls -lh build/mostaganem.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: mostaganem-apk
           path: build/mostaganem.apk
+          if-no-files-found: error
