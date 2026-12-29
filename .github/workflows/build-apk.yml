@@ -75,7 +75,7 @@ jobs:
           set -euo pipefail
           keytool -genkeypair -v \
             -keystore /tmp/debug.keystore \
-            -storetype PKCS12 \
+            -storetype JKS \
             -alias androiddebugkey \
             -keyalg RSA \
             -keysize 2048 \
@@ -90,38 +90,27 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.config/godot"
-          godot --headless --editor --path . --quit || true
+
+          JAVA_BIN="$(command -v java)"
+          JAVA_REAL_HOME="$(dirname "$(dirname "$(readlink -f "$JAVA_BIN")")")"
+          echo "JAVA_HOME=$JAVA_HOME"
+          echo "JAVA_REAL_HOME=$JAVA_REAL_HOME"
+          test -x "$JAVA_REAL_HOME/bin/jarsigner"
+
+          cat > "$HOME/.config/godot/editor_settings-4.2.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_REAL_HOME"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_password = "android"
+          export/android/shutdown_adb_on_exit = true
+          EOF
 
           python3 - <<'PY'
-          import glob, os
           from pathlib import Path
-
-          config_dir = Path.home() / ".config/godot"
-          paths = [Path(p) for p in glob.glob(str(config_dir / "editor_settings-*.tres"))]
-          if not paths:
-              paths = [config_dir / "editor_settings-4.2.tres"]
-
-          sdk = os.environ["SDK_ROOT"]
-          java = os.environ["JAVA_HOME"]
-          settings = [
-              f'export/android/android_sdk_path = "{sdk}"',
-              f'export/android/java_sdk_path = "{java}"',
-              'export/android/debug_keystore = "/tmp/debug.keystore"',
-              'export/android/debug_keystore_user = "androiddebugkey"',
-              'export/android/debug_keystore_password = "android"',
-          ]
-
-          for path in paths:
-              content = path.read_text(encoding="utf-8") if path.exists() else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
-              lines = [l for l in content.splitlines() if not l.startswith("export/android/")]
-              if "[resource]" not in lines:
-                  lines.extend(["", "[resource]"])
-              idx = lines.index("[resource]")
-              lines[idx + 1:idx + 1] = settings
-              path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-              print("=== EDITOR SETTINGS:", path)
-              print("\n".join(settings))
-
           cfg = Path("export_presets.cfg")
           if cfg.exists():
               text = cfg.read_text(encoding="utf-8")
@@ -153,8 +142,6 @@ jobs:
                   if k not in seen:
                       out.append(f"{k}={v}")
               cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
-              print("=== EXPORT PRESETS ===")
-              print(cfg.read_text(encoding="utf-8"))
           PY
 
       - name: Import Godot Project
@@ -170,17 +157,16 @@ jobs:
           set -uo pipefail
           mkdir -p build
 
-          echo "=== CHECK TOOLS ==="
-          ls -la "$HOME/.local/share/godot/export_templates/4.2.stable/android_"*.apk
-          find "$SDK_ROOT/build-tools" -maxdepth 2 -type f | sort
-
           godot --headless --verbose --path . --export-debug "Android" build/mostaganem.apk > /tmp/export.log 2>&1
           STATUS=$?
           echo "Godot exit code: $STATUS"
           cat /tmp/export.log
 
           if [ "$STATUS" -ne 0 ] || [ ! -s build/mostaganem.apk ]; then
-            echo "ERROR: APK was not created."
+            echo "=== CHECKING EDITOR SETTINGS ==="
+            cat "$HOME/.config/godot/editor_settings-4.2.tres" || true
+            echo "=== CHECKING PRESET ==="
+            grep -nE "keystore|package|gradle_build|custom_template" export_presets.cfg || true
             exit 1
           fi
 
