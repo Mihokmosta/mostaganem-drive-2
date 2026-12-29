@@ -108,17 +108,18 @@ jobs:
           fi
 
           echo "=== EXPORTING PCK ==="
-          godot --headless --path . --export-pack "Android" build/mostaganem.pck > /tmp/pack.log 2>&1 || true
+          godot --headless --path . --export-pack "Android" build/main.pck > /tmp/pack.log 2>&1 || true
           cat /tmp/pack.log
-          test -s build/mostaganem.pck
+          test -s build/main.pck
 
           echo "=== BUILDING APK FROM TEMPLATE + PCK ==="
           TPL_APK="$HOME/.local/share/godot/export_templates/${GODOT_TPL_DIR}/android_debug.apk"
           cp "$TPL_APK" /tmp/unsigned.apk
 
+          rm -rf /tmp/apk_work
           mkdir -p /tmp/apk_work/assets
-          cp build/mostaganem.pck /tmp/apk_work/assets/mostaganem.pck
-          (cd /tmp/apk_work && zip -q -r /tmp/unsigned.apk assets/mostaganem.pck)
+          cp build/main.pck /tmp/apk_work/assets/main.pck
+          (cd /tmp/apk_work && zip -q -r /tmp/unsigned.apk assets/main.pck)
 
           BUILD_TOOLS="$SDK_ROOT/build-tools/33.0.2"
           "$BUILD_TOOLS/zipalign" -p -f 4 /tmp/unsigned.apk /tmp/aligned.apk
