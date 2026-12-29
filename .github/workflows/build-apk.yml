@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     container: barichello/godot-ci:4.2
     env:
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
@@ -23,10 +24,8 @@ jobs:
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Import project
-        run: godot --headless --import || true
-
       - name: Export APK
+        timeout-minutes: 25
         run: |
           mkdir -p build
           godot --headless --export-debug "Android" build/mostaganem.apk
