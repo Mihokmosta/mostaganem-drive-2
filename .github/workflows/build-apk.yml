@@ -42,40 +42,29 @@ jobs:
         run: |
           CFG="$PROJ_DIR/export_presets.cfg"
           if [ -f "$CFG" ]; then
-            python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p = Path(os.environ["PROJ_DIR"]) / "export_presets.cfg"
-          text = p.read_text(encoding="utf-8")
-          text = text.replace("gradle_build/use_gradle_build=true", "gradle_build/use_gradle_build=false")
-          updates = {
-              "custom_template/debug": '""',
-              "custom_template/release": '""',
-              "keystore/debug": '"/tmp/debug.keystore"',
-              "keystore/debug_user": '"androiddebugkey"',
-              "keystore/debug_password": '"android"',
-              "keystore/release": '"/tmp/debug.keystore"',
-              "keystore/release_user": '"androiddebugkey"',
-              "keystore/release_password": '"android"',
-          }
-          lines = text.splitlines()
-          seen = set()
-          out = []
-          for line in lines:
-              matched = False
-              for k, v in updates.items():
-                  if line.startswith(k + "="):
-                      out.append(f"{k}={v}")
-                      seen.add(k)
-                      matched = True
-                      break
-              if not matched:
-                  out.append(line)
-          for k, v in updates.items():
-              if k not in seen:
-                  out.append(f"{k}={v}")
-          p.write_text("\n".join(out) + "\n", encoding="utf-8")
-          PY
+            sed -i 's|gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=false|g' "$CFG"
+            sed -i 's|^custom_template/debug=.*|custom_template/debug=""|g' "$CFG"
+            sed -i 's|^custom_template/release=.*|custom_template/release=""|g' "$CFG"
+
+            set_or_append() {
+              key="$1"
+              val="$2"
+              if grep -q "^${key}=" "$CFG"; then
+                sed -i "s|^${key}=.*|${key}=${val}|g" "$CFG"
+              else
+                printf '%s=%s\n' "$key" "$val" >> "$CFG"
+              fi
+            }
+
+            set_or_append 'keystore/debug' '"/tmp/debug.keystore"'
+            set_or_append 'keystore/debug_user' '"androiddebugkey"'
+            set_or_append 'keystore/debug_password' '"android"'
+            set_or_append 'keystore/release' '"/tmp/debug.keystore"'
+            set_or_append 'keystore/release_user' '"androiddebugkey"'
+            set_or_append 'keystore/release_password' '"android"'
+            cat "$CFG"
+          else
+            echo "WARNING: $CFG not found!"
           fi
 
       - name: Import project
