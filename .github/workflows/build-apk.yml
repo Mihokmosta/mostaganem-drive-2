@@ -8,116 +8,76 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: barichello/godot-ci:4.2
+    timeout-minutes: 60
     env:
-      HOME: /github/home
+      SDK_ROOT: /usr/lib/android-sdk
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
     steps:
       - uses: actions/checkout@v4
 
-      - name: Locate project root
+      - name: Install Godot 4.2 engine and export templates
         run: |
-          if [ -f project.godot ]; then
-            PROJ_DIR="."
-          elif [ -f mostaganem_godot/project.godot ]; then
-            PROJ_DIR="mostaganem_godot"
-          else
-            echo "project.godot not found!"
-            exit 1
-          fi
-          echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
-
-      - name: Ensure export templates exist
-        run: |
-          TARGET_DIR="/github/home/.local/share/godot/export_templates/4.2.stable"
-          mkdir -p "$TARGET_DIR"
-          curl -L -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
-          unzip -q /tmp/templates.tpz -d /tmp/tpz
-          cp -r /tmp/tpz/templates/* "$TARGET_DIR/"
+          set -e
+          mkdir -p /tmp/godot
+          curl -L -o /tmp/godot/godot.zip https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot/godot.zip -d /tmp/godot
+          sudo mv /tmp/godot/Godot_v4.2-stable_linux.x86_64 /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+          curl -L -o /tmp/godot/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+          unzip -q /tmp/godot/templates.tpz -d /tmp/godot/tpz
+          TEMPLATES="$HOME/.local/share/godot/export_templates/4.2.stable"
+          mkdir -p "$TEMPLATES"
+          cp /tmp/godot/tpz/templates/* "$TEMPLATES/"
+          ls "$TEMPLATES" | grep android
 
       - name: Create debug keystore
         run: |
+          set -e
           keytool -genkeypair -v -keystore /tmp/debug.keystore -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Install Android build tools
+      - name: Install Android build tools 34.0.0
         run: |
-          SDK=/usr/lib/android-sdk
-          SDKMANAGER=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          set -e
+          SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager -type f | head -n 1)
+          echo "Using: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          test -d "$SDK_ROOT/build-tools/34.0.0"
 
-      - name: Configure Godot Android SDK and EditorSettings
+      - name: Write Godot editor settings
         run: |
-          SDK_PATH=/usr/lib/android-sdk
-          JAVA_PATH="$JAVA_HOME"
-          if [ -z "$JAVA_PATH" ] || [ ! -d "$JAVA_PATH" ]; then
-            JAVA_PATH=$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")
-          fi
-          mkdir -p "/github/home/.config/godot"
-          cat > "/github/home/.config/godot/editor_settings-4.2.tres" <<EOF
+          set -e
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.2.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/android_sdk_path = "$SDK_PATH"
-          export/android/java_sdk_path = "$JAVA_PATH"
+          export/android/android_sdk_path = "$SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
           export/android/debug_keystore = "/tmp/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
           EOF
-
-      - name: Patch export_presets.cfg
-        run: |
-          CFG="$PROJ_DIR/export_presets.cfg"
-          if [ -f "$CFG" ]; then
-            sed -i 's|gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=false|g' "$CFG"
-            set_or_append() {
-              key="$1"
-              val="$2"
-              if grep -q "^${key}=" "$CFG"; then
-                sed -i "s|^${key}=.*|${key}=${val}|g" "$CFG"
-              else
-                printf '%s=%s\n' "$key" "$val" >> "$CFG"
-              fi
-            }
-            set_or_append 'keystore/debug' '"/tmp/debug.keystore"'
-            set_or_append 'keystore/debug_user' '"androiddebugkey"'
-            set_or_append 'keystore/debug_password' '"android"'
-          else
-            echo "WARNING: $CFG not found!"
-          fi
+          cat "$HOME/.config/godot/editor_settings-4.2.tres"
 
       - name: Import project
-        run: godot --headless --path "$PROJ_DIR" --import --quit || true
+        run: godot --headless --path . --import --quit || true
 
       - name: Export APK
         timeout-minutes: 25
         run: |
-          mkdir -p "$PROJ_DIR/build"
-          godot --headless --verbose --path "$PROJ_DIR" --export-debug "Android" "$GITHUB_WORKSPACE/$PROJ_DIR/build/mostaganem.apk"
-          test -f "$GITHUB_WORKSPACE/$PROJ_DIR/build/mostaganem.apk"
-
-      - name: Diagnose export setup
-        if: always()
-        run: |
-          echo "=== HOME: $HOME"
-          echo "=== Settings in HOME:"
-          cat "$HOME/.config/godot/editor_settings-4.2.tres" || echo "missing"
-          echo "=== Settings in /github/home:"
-          cat /github/home/.config/godot/editor_settings-4.2.tres || echo "missing"
-          echo "=== Android preset in export_presets.cfg:"
-          cat "$PROJ_DIR/export_presets.cfg" || echo "missing"
-          echo "=== Project root files:"
-          ls -la "$PROJ_DIR"
-          echo "=== Build tools:"
-          ls /usr/lib/android-sdk/build-tools || echo "missing"
+          set -e
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/mostaganem.apk
+          test -f build/mostaganem.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: mostaganem-apk
-          path: ${{ env.PROJ_DIR }}/build/mostaganem.apk
+          path: build/mostaganem.apk
