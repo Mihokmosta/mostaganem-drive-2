@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     container: barichello/godot-ci:4.2
     env:
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
@@ -24,11 +24,21 @@ jobs:
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Install Godot export templates
+        run: |
+          curl -L -o /tmp/templates.tpz \
+            https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.2.stable"
+          cp /tmp/tpz/templates/* "$HOME/.local/share/godot/export_templates/4.2.stable/"
+          ls "$HOME/.local/share/godot/export_templates/4.2.stable/" | grep android
+
       - name: Export APK
         timeout-minutes: 25
         run: |
           mkdir -p build
           godot --headless --export-debug "Android" build/mostaganem.apk
+          test -f build/mostaganem.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
