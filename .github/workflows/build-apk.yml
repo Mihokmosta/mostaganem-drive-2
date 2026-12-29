@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     container: barichello/godot-ci:4.2
     env:
+      HOME: /github/home
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
@@ -30,6 +31,35 @@ jobs:
             exit 1
           fi
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
+
+      - name: Ensure export templates exist
+        run: |
+          TARGET_DIR="/github/home/.local/share/godot/export_templates/4.2.stable"
+          mkdir -p "$TARGET_DIR"
+
+          FOUND_DIR=""
+          for d in \
+            "/root/.local/share/godot/export_templates/4.2.stable" \
+            "/usr/local/share/godot/export_templates/4.2.stable" \
+            "/opt/godot/export_templates/4.2.stable"
+          do
+            if [ -f "$d/android_debug.apk" ]; then
+              FOUND_DIR="$d"
+              break
+            fi
+          done
+
+          if [ -n "$FOUND_DIR" ]; then
+            echo "Copying templates from $FOUND_DIR"
+            cp -rn "$FOUND_DIR/"* "$TARGET_DIR/" || true
+          else
+            echo "Templates not found in container, downloading..."
+            curl -L -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.2-stable/Godot_v4.2-stable_export_templates.tpz
+            unzip -q /tmp/templates.tpz -d /tmp/tpz
+            cp -r /tmp/tpz/templates/* "$TARGET_DIR/"
+          fi
+
+          ls -la "$TARGET_DIR"
 
       - name: Create debug keystore
         run: |
@@ -62,7 +92,6 @@ jobs:
             set_or_append 'keystore/release' '"/tmp/debug.keystore"'
             set_or_append 'keystore/release_user' '"androiddebugkey"'
             set_or_append 'keystore/release_password' '"android"'
-            cat "$CFG"
           else
             echo "WARNING: $CFG not found!"
           fi
