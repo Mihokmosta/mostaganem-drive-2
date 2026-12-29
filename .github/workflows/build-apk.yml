@@ -14,9 +14,6 @@ jobs:
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-      GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /tmp/debug.keystore
-      GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
-      GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
     steps:
       - uses: actions/checkout@v4
 
@@ -62,35 +59,27 @@ jobs:
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Install Android build tools
+        run: |
+          SDK=/usr/lib/android-sdk
+          SDKMANAGER=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          echo "Using: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          ls "$SDK/build-tools"
+
       - name: Configure Godot Android SDK and EditorSettings
         run: |
-          SDK_PATH=""
-          for p in \
-            "$ANDROID_SDK_ROOT" \
-            "$ANDROID_HOME" \
-            "/usr/local/android-sdk" \
-            "/usr/local/lib/android/sdk" \
-            "/opt/android-sdk" \
-            "/root/android-sdk"
-          do
-            if [ -n "$p" ] && [ -d "$p" ]; then
-              SDK_PATH="$p"
-              break
-            fi
-          done
-          JAVA_PATH=""
-          if [ -n "$JAVA_HOME" ] && [ -d "$JAVA_HOME" ]; then
-            JAVA_PATH="$JAVA_HOME"
-          else
-            JAVA_BIN=$(command -v java || true)
-            if [ -n "$JAVA_BIN" ]; then
-              JAVA_PATH=$(dirname "$(dirname "$(readlink -f "$JAVA_BIN")")")
-            fi
+          SDK_PATH=/usr/lib/android-sdk
+          test -d "$SDK_PATH/build-tools/34.0.0" || { echo "build-tools 34.0.0 missing"; exit 1; }
+          JAVA_PATH="$JAVA_HOME"
+          if [ -z "$JAVA_PATH" ] || [ ! -d "$JAVA_PATH" ]; then
+            JAVA_PATH=$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")
           fi
           echo "SDK_PATH=$SDK_PATH"
           echo "JAVA_PATH=$JAVA_PATH"
-          mkdir -p "/github/home/.config/godot"
-          cat > "/github/home/.config/godot/editor_settings-4.2.tres" <<EOF
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.2.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -100,26 +89,6 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
           EOF
-
-      - name: Install Android build tools
-        run: |
-          SDK_PATH=$(grep -o 'android_sdk_path = ".*"' /github/home/.config/godot/editor_settings-4.2.tres | cut -d'"' -f2)
-          if [ -z "$SDK_PATH" ]; then
-            echo "Android SDK not found in this container"
-            exit 1
-          fi
-          SDKMANAGER=$(find "$SDK_PATH" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER=$(command -v sdkmanager || true)
-          fi
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
-            exit 1
-          fi
-          echo "Using: $SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_PATH" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_PATH" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          ls "$SDK_PATH/build-tools"
 
       - name: Patch export_presets.cfg
         run: |
@@ -147,12 +116,25 @@ jobs:
       - name: Import project
         run: godot --headless --path "$PROJ_DIR" --import --quit || true
 
+      - name: Diagnose export setup
+        run: |
+          echo "--- editor settings ---"
+          cat "$HOME/.config/godot/editor_settings-4.2.tres"
+          echo "--- android preset ---"
+          sed -n '/preset.0.options/,$p' "$PROJ_DIR/export_presets.cfg" | head -n 80
+          echo "--- keystore ---"
+          ls -la /tmp/debug.keystore
+          echo "--- templates ---"
+          ls "$HOME/.local/share/godot/export_templates/4.2.stable" | head -n 20
+          echo "--- java ---"
+          java -version 2>&1 | head -n 2
+
       - name: Export APK
         timeout-minutes: 25
         run: |
           mkdir -p "$PROJ_DIR/build"
-          godot --headless --path "$PROJ_DIR" --export-debug "Android" build/mostaganem.apk
-          test -f "$PROJ_DIR/build/mostaganem.apk"
+          godot --headless --verbose --path "$PROJ_DIR" --export-debug "Android" "$GITHUB_WORKSPACE/$PROJ_DIR/build/mostaganem.apk"
+          test -f "$GITHUB_WORKSPACE/$PROJ_DIR/build/mostaganem.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
