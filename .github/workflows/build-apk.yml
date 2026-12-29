@@ -1,4 +1,3 @@
-
 name: Build Android APK
 
 on:
@@ -280,45 +279,41 @@ jobs:
 
           mkdir -p build
 
+          # تأكد من وجود مفاتيح التوقيع في export_presets.cfg إن لم تكن مضبوطة
+          if [ -f export_presets.cfg ]; then
+            for kv in \
+              'keystore/debug="/tmp/debug.keystore"' \
+              'keystore/debug_user="androiddebugkey"' \
+              'keystore/debug_password="android"' \
+              'keystore/release="/tmp/debug.keystore"' \
+              'keystore/release_user="androiddebugkey"' \
+              'keystore/release_password="android"'
+            do
+              key="${kv%%=*}"
+              if grep -q "^${key}=" export_presets.cfg; then
+                sed -i "s|^${key}=.*|${kv}|g" export_presets.cfg
+              else
+                printf '%s\n' "$kv" >> export_presets.cfg
+              fi
+            done
+          fi
+
           echo "Starting Mostaganem Drive APK export..."
 
           godot --headless --verbose \
             --path . \
             --export-debug "Android" \
             build/mostaganem.apk \
-            2>&1 | tee /tmp/export.log
+            > /tmp/export.log 2>&1
+          EXPORT_STATUS=$?
 
-          EXPORT_STATUS=${PIPESTATUS[0]}
+          echo "Godot exit code: $EXPORT_STATUS"
+          cat /tmp/export.log
 
-          echo ""
-          echo "========== EXPORT DIAGNOSTICS =========="
-
-          if [ "$EXPORT_STATUS" -ne 0 ]; then
-
-            echo "Godot export failed."
-            echo "Exit code: $EXPORT_STATUS"
-
-            echo ""
-            echo "========== ERROR SUMMARY =========="
-
-            grep -n -i -B 5 -A 10 \
-              -E "ERROR|Invalid|Missing|keystore|SDK|template|configuration|failed|not found" \
-              /tmp/export.log || true
-
-            echo ""
-            echo "========== LAST 150 LINES =========="
-
-            tail -n 150 /tmp/export.log
-
-            exit "$EXPORT_STATUS"
-          fi
-
-          if [ ! -s build/mostaganem.apk ]; then
+          if [ "$EXPORT_STATUS" -ne 0 ] || [ ! -s build/mostaganem.apk ]; then
             echo "ERROR: APK was not created."
             exit 1
           fi
-
-          echo "========== APK CREATED =========="
 
           ls -lh build/mostaganem.apk
 
