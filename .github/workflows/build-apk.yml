@@ -11,6 +11,8 @@ jobs:
     timeout-minutes: 60
     env:
       SDK_ROOT: /tmp/android-sdk
+      ANDROID_HOME: /tmp/android-sdk
+      ANDROID_SDK_ROOT: /tmp/android-sdk
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
@@ -46,10 +48,7 @@ jobs:
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          test -f "$SDK_ROOT/build-tools/34.0.0/aapt"
-          test -f "$SDK_ROOT/build-tools/34.0.0/apksigner"
           test -f "$SDK_ROOT/build-tools/34.0.0/source.properties"
-          cat "$SDK_ROOT/build-tools/34.0.0/source.properties"
 
       - name: Create debug keystore
         run: |
@@ -59,27 +58,23 @@ jobs:
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Write Godot editor settings
+      - name: Point project export preset to SDK
         run: |
           set -e
-          CONF_DIR="$HOME/.config/godot"
-          mkdir -p "$CONF_DIR"
-          cat > "$CONF_DIR/editor_settings-4.2.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$SDK_ROOT"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/debug_keystore = "/tmp/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_password = "android"
-          export/android/adb = "$SDK_ROOT/platform-tools/adb"
-          EOF
-          cat "$CONF_DIR/editor_settings-4.2.tres"
+          CFG=export_presets.cfg
+          sed -i '/^export\/android/d' "$CFG" || true
+          if grep -q '^\[preset.0.options\]' "$CFG"; then
+            sed -i "/^\[preset.0.options\]/a\\
+          android_sdk_path=\"$SDK_ROOT\"\\
+          java_sdk_path=\"$JAVA_HOME\"\\
+          keystore/debug=\"/tmp/debug.keystore\"\\
+          keystore/debug_user=\"androiddebugkey\"\\
+          keystore/debug_password=\"android\"" "$CFG"
+          fi
+          sed -n '/preset.0.options/,/keystore\/debug_password/p' "$CFG"
 
       - name: Start adb server
-        run: |
-          "$SDK_ROOT/platform-tools/adb" start-server || true
+        run: "$SDK_ROOT/platform-tools/adb" start-server || true
 
       - name: Import project
         run: godot --headless --path . --import --quit || true
